@@ -3,7 +3,8 @@
 //
 //   fp32_model master cfg "<EML expr>"      [--depth=D] [--vars=NV]   expression -> config hex
 //   fp32_model master eval <cfg hex> <v1> [<v2> ..] [--depth --vars --phase --domain]
-//   fp32_model master vectors <file>        [--depth --vars --phase --domain --n --seed]
+//   fp32_model master vectors <file>        [--depth --vars --phase --domain --n --seed --cfg=HEX]
+//                                           (--cfg: one fixed config for all vectors = inference)
 //
 // Master formula of depth D ([P1] Sec. 4.3, snapped weights): a full binary tree of
 // N = 2^D - 1 EML nodes in heap order (node i has children 2i, 2i+1, root = 1).
@@ -141,7 +142,7 @@ int run_master(const std::vector<std::string>& pos, const Opts& opt) {
     expfp32::Config ce;
     lnfp32::Config  cl;
     for (const auto& [k, v] : opt) {
-        if (k == "depth" || k == "vars" || k == "phase" || k == "n" || k == "seed" || k == "func") continue;
+        if (k == "depth" || k == "vars" || k == "phase" || k == "n" || k == "seed" || k == "func" || k == "cfg") continue;
         if (!ce.set(k, std::strtol(v.c_str(), nullptr, 0)) && !cl.set(k, std::strtol(v.c_str(), nullptr, 0)))
             die("unknown option --" + k);
     }
@@ -207,7 +208,9 @@ int run_master(const std::vector<std::string>& pos, const Opts& opt) {
         long written = 0;
         for (long t = 0; t < n; ++t) {
             Master c(depth, nv);
-            if (t % 4 == 0 && !cfgs.empty()) {
+            if (opt.count("cfg")) {
+                c.from_hex(opt.at("cfg"));
+            } else if (t % 4 == 0 && !cfgs.empty()) {
                 c = cfgs[(t / 4) % cfgs.size()];
             } else {   // random tree: child with p = 1/2, else uniform over {1, vars} (+ invalid codes)
                 for (int q = 0; q < 2 * ms.nodes; ++q) {

@@ -42,7 +42,15 @@ else
 MPARAMS   := --func=$(FUNC) $(PARAMS)
 SIM_GEN   :=
 endif
-ifeq ($(FUNC),master)
+ifeq ($(FUNC),axi)
+TB_TOP    ?= tb_eml_axi
+AXI_CFG   ?= 0000040000302CF
+STALL     ?= 30
+GAP       ?= 10
+SIM_GEN   := -gG_STALL_PCT=$(STALL) -gG_GAP_PCT=$(GAP)
+VEC_CMD    = $(MODEL) master vectors $(VECTORS) --depth=4 --vars=2 --phase=1 --cfg=$(AXI_CFG) \
+             --n=$(N) --seed=$(SEED)
+else ifeq ($(FUNC),master)
 TB_TOP    ?= tb_eml_master
 SIM_GEN   := -gG_DEPTH=$(DEPTH) -gG_NUM_VARS=$(NVARS) -gG_DOMAIN=$(LN_DOMAIN) \
              -gG_PHASE=$(if $(filter 1,$(PHASE)),true,false)
@@ -54,7 +62,7 @@ else
 TB_TOP    ?= tb_fp32_unary
 endif
 VEC_CMD   ?= $(MODEL) vectors $(VECTORS) --n=$(N) --seed=$(SEED) $(MPARAMS)
-PKG_FUNCS := $(if $(filter eml master,$(FUNC)),exp ln,$(filter exp ln,$(FUNC)))
+PKG_FUNCS := $(if $(filter eml master axi,$(FUNC)),exp ln,$(filter exp ln,$(FUNC)))
 # widths of the generated packages: PARAMS only apply when FUNC is exp or ln itself
 PKG_PARAMS = $(if $(filter exp ln,$(FUNC)),$(PARAMS))
 
@@ -115,7 +123,7 @@ help:
 	@printf '%s\n' "  make clean        remove $(BUILD_DIR)/*"
 	@printf '%s\n' ""
 	@printf '%s\n' "Variables (current value):"
-	@printf '%s\n' "  FUNC      = $(FUNC)       exp | ln | sub | eml | master"
+	@printf '%s\n' "  FUNC      = $(FUNC)       exp | ln | sub | eml | master | axi (eml_axi wrapper)"
 	@printf '%s\n' "  DEPTH     = $(DEPTH)         master: tree depth"
 	@printf '%s\n' "  NVARS     = $(NVARS)         master: input variables"
 	@printf '%s\n' "  LN_DOMAIN = $(LN_DOMAIN)         ln/eml: 0 = IEEE, 1 = ln|y|, 2 = clamp y<=0 to 2^-149"
@@ -162,8 +170,8 @@ sim: pkg-check vectors
 	@mkdir -p $(GHDL_DIR)
 	cd $(GHDL_DIR) && $(GHDL) -i $(GHDL_OPTS) $(addprefix $(CURDIR)/,$(RTL_SRCS) $(TB_SRCS))
 	cd $(GHDL_DIR) && $(GHDL) -m $(GHDL_OPTS) $(TB_TOP)
-	cd $(GHDL_DIR) && $(GHDL) -r $(GHDL_OPTS) $(TB_TOP) $(if $(filter master,$(FUNC)),,-gG_FUNC=$(FUNC)) $(SIM_GEN) \
-		-gG_VECTORS=$(abspath $(VECTORS)) -gG_BUBBLE_PCT=$(BUBBLES) --ieee-asserts=disable
+	cd $(GHDL_DIR) && $(GHDL) -r $(GHDL_OPTS) $(TB_TOP) $(if $(filter master axi,$(FUNC)),,-gG_FUNC=$(FUNC)) $(SIM_GEN) \
+		-gG_VECTORS=$(abspath $(VECTORS)) $(if $(filter axi,$(FUNC)),,-gG_BUBBLE_PCT=$(BUBBLES)) --ieee-asserts=disable
 
 sim-all:
 	$(MAKE) sim FUNC=exp
@@ -174,6 +182,7 @@ sim-all:
 	$(MAKE) sim FUNC=eml LN_DOMAIN=0
 	$(MAKE) sim FUNC=eml PHASE=1
 	$(MAKE) sim FUNC=master N=20000
+	$(MAKE) sim FUNC=axi N=5000
 
 # compile + evaluate: unary formulas on x in [-4, 4], binary on the x/y grid [-4, 4]^2
 eml-trees: $(MODEL)
