@@ -1,0 +1,3 @@
+[submodule "submodules/SymbolicRegressionPackage"]
+	path = submodules/SymbolicRegressionPackage
+	url = git@github.com:VA00/SymbolicRegressionPackage.git

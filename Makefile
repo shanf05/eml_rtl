@@ -14,7 +14,7 @@ PART           ?= xc7z020clg484-1
 CLK_PORT       ?= clk
 CLK_PERIOD     ?= 5.000
 OOC            ?= 1
-SRC_DIR        ?= src
+SRC_DIR        ?= rtl
 BUILD_ROOT     ?= build
 RUN            ?= $(TOP)_$(shell date +%Y%m%d_%H%M%S)
 
@@ -29,7 +29,7 @@ VIVADO_DIR_WSL := $(shell wslpath -u '$(VIVADO_DIR_WIN)' 2>/dev/null)
 VIVADO_BAT_WIN := $(VIVADO_DIR_WIN)\vivado.bat
 
 RUN_DIR        := $(ROOT_DIR)/$(BUILD_ROOT)/$(RUN)
-RUN_SRC        := $(RUN_DIR)/src
+RUN_SRC        := $(RUN_DIR)/rtl
 
 .DEFAULT_GOAL  := implement
 .PHONY: all help compile synthesize implement sim clean list check-env prepare
@@ -53,7 +53,7 @@ help:
 	@printf '%s\n' "  make help         this overview"
 	@printf '%s\n' ""
 	@printf '%s\n' "Every invocation creates a fresh run folder: $(BUILD_ROOT)/<RUN>/"
-	@printf '%s\n' "  src/       snapshot of $(SRC_DIR)/ used for this run"
+	@printf '%s\n' "  rtl/       snapshot of $(SRC_DIR)/ used for this run"
 	@printf '%s\n' "  vivado/    generated Vivado project (.xpr)"
 	@printf '%s\n' "  reports/   utilization / timing / power reports"
 	@printf '%s\n' "  vivado.log Vivado batch log"
