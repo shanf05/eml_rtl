@@ -25,4 +25,33 @@ package eml_pkg is
         LN_DOMAIN_CLAMP    -- y <= 0 (incl. -inf) treated as the smallest subnormal 2^-149
     );
 
+    -- eml_master (master formula of depth D with NV input variables)
+    --   select code per node input: 0 = constant 1, 1..NV = variable, NV+1 = child output
+    function eml_sel_width(num_vars : positive) return positive;
+    function eml_cfg_width(depth : positive; num_vars : positive) return positive;
+    function eml_master_latency(depth : positive) return positive;
+
 end package eml_pkg;
+
+package body eml_pkg is
+
+    function eml_sel_width(num_vars : positive) return positive is
+        variable w : positive := 1;
+    begin
+        while 2 ** w < num_vars + 2 loop
+            w := w + 1;
+        end loop;
+        return w;
+    end function eml_sel_width;
+
+    function eml_cfg_width(depth : positive; num_vars : positive) return positive is
+    begin
+        return 2 * (2 ** depth - 1) * eml_sel_width(num_vars);
+    end function eml_cfg_width;
+
+    function eml_master_latency(depth : positive) return positive is
+    begin
+        return depth * C_EML_LATENCY;
+    end function eml_master_latency;
+
+end package body eml_pkg;

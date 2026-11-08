@@ -12,12 +12,15 @@ SRC_DIR   := src
 BUILD_DIR := build
 MODEL     := $(BUILD_DIR)/fp32_model
 
-# Function under test: exp | ln (unary) | sub | eml (binary)
+# Function under test: exp | ln (unary) | sub | eml (binary) | master (EML master formula)
 FUNC      ?= exp
+# master: tree depth and number of input variables
+DEPTH     ?= 4
+NVARS     ?= 2
 # ln / eml: domain handling of y <= 0 (0 = IEEE, 1 = ln|y|, 2 = clamp to 2^-149)
 LN_DOMAIN ?= 0
-# eml: phase-bit mode (+- i*pi flag per value, G_PHASE)
-PHASE     ?= 0
+# eml / master: phase-bit mode (+- i*pi flag per value, G_PHASE); default on for master
+PHASE     ?= $(if $(filter master,$(FUNC)),1,0)
 
 # Model parameters, passed through to the model, e.g.
 #   make exhaustive FUNC=exp PARAMS="--wf_r=34 --p_mul_frac=33"
@@ -39,12 +42,19 @@ else
 MPARAMS   := --func=$(FUNC) $(PARAMS)
 SIM_GEN   :=
 endif
-ifneq ($(filter sub eml,$(FUNC)),)
+ifeq ($(FUNC),master)
+TB_TOP    ?= tb_eml_master
+SIM_GEN   := -gG_DEPTH=$(DEPTH) -gG_NUM_VARS=$(NVARS) -gG_DOMAIN=$(LN_DOMAIN) \
+             -gG_PHASE=$(if $(filter 1,$(PHASE)),true,false)
+VEC_CMD    = $(MODEL) master vectors $(VECTORS) --depth=$(DEPTH) --vars=$(NVARS) --phase=$(PHASE) \
+             --domain=$(LN_DOMAIN) --n=$(N) --seed=$(SEED) $(PARAMS)
+else ifneq ($(filter sub eml,$(FUNC)),)
 TB_TOP    ?= tb_fp32_binary
 else
 TB_TOP    ?= tb_fp32_unary
 endif
-PKG_FUNCS := $(if $(filter eml,$(FUNC)),exp ln,$(filter exp ln,$(FUNC)))
+VEC_CMD   ?= $(MODEL) vectors $(VECTORS) --n=$(N) --seed=$(SEED) $(MPARAMS)
+PKG_FUNCS := $(if $(filter eml master,$(FUNC)),exp ln,$(filter exp ln,$(FUNC)))
 # widths of the generated packages: PARAMS only apply when FUNC is exp or ln itself
 PKG_PARAMS = $(if $(filter exp ln,$(FUNC)),$(PARAMS))
 
@@ -105,7 +115,9 @@ help:
 	@printf '%s\n' "  make clean        remove $(BUILD_DIR)/*"
 	@printf '%s\n' ""
 	@printf '%s\n' "Variables (current value):"
-	@printf '%s\n' "  FUNC      = $(FUNC)       exp | ln | sub | eml"
+	@printf '%s\n' "  FUNC      = $(FUNC)       exp | ln | sub | eml | master"
+	@printf '%s\n' "  DEPTH     = $(DEPTH)         master: tree depth"
+	@printf '%s\n' "  NVARS     = $(NVARS)         master: input variables"
 	@printf '%s\n' "  LN_DOMAIN = $(LN_DOMAIN)         ln/eml: 0 = IEEE, 1 = ln|y|, 2 = clamp y<=0 to 2^-149"
 	@printf '%s\n' "  PARAMS    = $(PARAMS)   model widths, e.g. \"--wf_acc=52\" (see src/*_model.hpp)"
 	@printf '%s\n' "  N         = $(N)    random vectors"
@@ -127,7 +139,7 @@ exhaustive: $(MODEL)
 		cat $(BUILD_DIR)/exhaustive_$(FUNC).txt; exit $$st
 
 vectors: $(MODEL)
-	$(MODEL) vectors $(VECTORS) --n=$(N) --seed=$(SEED) $(MPARAMS)
+	$(VEC_CMD)
 
 eval: $(MODEL)
 	$(MODEL) eval $(X) $(MPARAMS)
@@ -150,7 +162,7 @@ sim: pkg-check vectors
 	@mkdir -p $(GHDL_DIR)
 	cd $(GHDL_DIR) && $(GHDL) -i $(GHDL_OPTS) $(addprefix $(CURDIR)/,$(RTL_SRCS) $(TB_SRCS))
 	cd $(GHDL_DIR) && $(GHDL) -m $(GHDL_OPTS) $(TB_TOP)
-	cd $(GHDL_DIR) && $(GHDL) -r $(GHDL_OPTS) $(TB_TOP) -gG_FUNC=$(FUNC) $(SIM_GEN) \
+	cd $(GHDL_DIR) && $(GHDL) -r $(GHDL_OPTS) $(TB_TOP) $(if $(filter master,$(FUNC)),,-gG_FUNC=$(FUNC)) $(SIM_GEN) \
 		-gG_VECTORS=$(abspath $(VECTORS)) -gG_BUBBLE_PCT=$(BUBBLES) --ieee-asserts=disable
 
 sim-all:
@@ -161,6 +173,7 @@ sim-all:
 	$(MAKE) sim FUNC=sub
 	$(MAKE) sim FUNC=eml LN_DOMAIN=0
 	$(MAKE) sim FUNC=eml PHASE=1
+	$(MAKE) sim FUNC=master N=20000
 
 # compile + evaluate: unary formulas on x in [-4, 4], binary on the x/y grid [-4, 4]^2
 eml-trees: $(MODEL)

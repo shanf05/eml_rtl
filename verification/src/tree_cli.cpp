@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "eml_tree.hpp"
 #include "fp32_binary_models.hpp"
 
 using expfp32::bits2f;
@@ -41,44 +42,9 @@ using cld  = std::complex<long double>;
     std::exit(2);
 }
 
-struct Node {
-    char                  kind;   // 'E' (EML), '1', 'x', 'y'
-    std::unique_ptr<Node> l, r;
-};
-
-struct Parser {
-    const std::string& s;
-    size_t             p = 0;
-    size_t             nodes = 0;
-
-    void ws() { while (p < s.size() && std::isspace(static_cast<unsigned char>(s[p]))) ++p; }
-    void expect(char c) {
-        ws();
-        if (p >= s.size() || s[p] != c) die(std::string("parse error: expected '") + c + "' at " + std::to_string(p));
-        ++p;
-    }
-    std::unique_ptr<Node> parse() {
-        ws();
-        auto n = std::make_unique<Node>();
-        if (s.compare(p, 3, "EML") == 0) {
-            p += 3;
-            expect('[');
-            n->kind = 'E';
-            n->l    = parse();
-            expect(',');
-            n->r    = parse();
-            expect(']');
-            ++nodes;
-        } else if (p < s.size() && (s[p] == '1' || s[p] == 'x' || s[p] == 'y')) {
-            n->kind = s[p++];
-        } else {
-            die("parse error at " + std::to_string(p));
-        }
-        return n;
-    }
-};
-
-int depth(const Node& n) { return n.kind == 'E' ? 1 + std::max(depth(*n.l), depth(*n.r)) : 0; }
+using emltree::depth;
+using emltree::Node;
+using emltree::Parser;
 
 uint32_t eval_hw(const Node& n, const fp32bin::EmlModel& m, uint32_t x, uint32_t y) {
     switch (n.kind) {
@@ -163,8 +129,13 @@ int run_tree(const std::vector<std::string>& pos, const Opts& opt) {
     const fp32bin::EmlModel m(ce, cl);
 
     const std::string expr = read_expr(pos[0]);
-    Parser            ps{expr};
-    const auto        root = ps.parse();
+    Parser                ps(expr);
+    std::unique_ptr<Node> root;
+    try {
+        root = ps.parse();
+    } catch (const std::exception& e) {
+        die(e.what());
+    }
     const bool        verbose = opt.count("verbose");
 
     const auto xs = range(opt.count("xs") ? opt.at("xs") : "-4:4:0.25");

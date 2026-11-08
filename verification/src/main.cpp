@@ -617,10 +617,13 @@ int with_file(const std::string& file, const char* what, W write) {
 int run_binary(const std::string& cmd, const std::vector<std::string>& pos, const std::map<std::string, std::string>& opt);
 // tree_cli.cpp: evaluate an EML expression tree
 int run_tree(const std::vector<std::string>& pos, const std::map<std::string, std::string>& opt);
+// master_cli.cpp: EML master formula (rtl/eml_master.vhd)
+int run_master(const std::vector<std::string>& pos, const std::map<std::string, std::string>& opt);
 
 int main(int argc, char** argv) {
     const Args a  = parse(argc, argv);
     if (a.cmd == "tree") return run_tree(a.pos, a.opt);
+    if (a.cmd == "master") return run_master(a.pos, a.opt);
     const auto it = a.opt.find("func");
     if (it != a.opt.end() && (it->second == "sub" || it->second == "eml")) return run_binary(a.cmd, a.pos, a.opt);
 
