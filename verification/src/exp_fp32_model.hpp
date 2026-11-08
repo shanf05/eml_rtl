@@ -33,12 +33,13 @@ struct Config {
     int  k_cfrac    = 12;   // fraction bits of the 1/ln2 constant for the k estimate
     int  wf_ln2     = 44;   // fraction bits of the ln2 constant in R = X - k*ln2
     int  wf_r       = 36;   // fraction bits of R (and Z, P)
-    int  a_bits     = 10;   // e^A table address bits
+    int  a_bits     = 9;    // e^A table address bits (512 x 36 = 1 BRAM18)
     int  wf_t       = 35;   // fraction bits of the e^A table entries
     int  zsq_bits   = 17;   // MSBs of Z used for Z^2
     int  zcube_bits = 6;    // MSBs of Z used as address of the Z^3/6 table
     int  t_mul_frac = 33;   // fraction bits of T entering the T*P multiplier
-    int  p_mul_frac = 34;   // fraction bits of P entering the T*P multiplier
+    int  p_mul_frac = 32;   // fraction bits of P entering the T*P multiplier
+                            // (P must fit 24 bit unsigned: p_mul_frac <= 23 + a_bits)
     int  wf_e       = 35;   // fraction bits of E = e^R before final rounding
     bool subnormals = true; // false: flush subnormal results to +0 (FTZ)
 

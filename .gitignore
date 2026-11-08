@@ -1,6 +1,8 @@
 # Vivado build runs
 build/*
 !build/.gitkeep
+verification/build/*
+!verification/build/.gitkeep
 
 # Private notes / scratch
 ignore/

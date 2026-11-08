@@ -10,9 +10,9 @@
 # ----------------------------------------------------------------------------
 VIVADO_DIR_WIN ?= C:\Xilinx\2025.2\Vivado\bin
 TOP            ?= exp_fp32
-PART           ?= xc7a100tcsg324-1
+PART           ?= xc7z020clg484-1
 CLK_PORT       ?= clk
-CLK_PERIOD     ?= 4.000
+CLK_PERIOD     ?= 5.000
 OOC            ?= 1
 SRC_DIR        ?= src
 BUILD_ROOT     ?= build
@@ -32,7 +32,7 @@ RUN_DIR        := $(ROOT_DIR)/$(BUILD_ROOT)/$(RUN)
 RUN_SRC        := $(RUN_DIR)/src
 
 .DEFAULT_GOAL  := implement
-.PHONY: all help compile synthesize implement clean list check-env prepare
+.PHONY: all help compile synthesize implement sim clean list check-env prepare
 
 all: implement
 
@@ -47,6 +47,7 @@ help:
 	@printf '%s\n' "  make compile      copy sources, create project, syntax check + RTL elaboration"
 	@printf '%s\n' "  make synthesize   compile + synthesis (synth_1), reports in <run>/reports"
 	@printf '%s\n' "  make implement    synthesize + place & route (impl_1), reports in <run>/reports"
+	@printf '%s\n' "  make sim          GHDL simulation vs C++ model (= make -C verification sim)"
 	@printf '%s\n' "  make list         list previous runs in $(BUILD_ROOT)/"
 	@printf '%s\n' "  make clean        remove $(BUILD_ROOT)/*"
 	@printf '%s\n' "  make help         this overview"
@@ -62,7 +63,7 @@ help:
 	@printf '%s\n' "Variables (current value):"
 	@printf '%s\n' "  VIVADO_DIR_WIN = $(VIVADO_DIR_WIN)"
 	@printf '%s\n' "  TOP            = $(TOP)"
-	@printf '%s\n' "  PART           = $(PART)"
+	@printf '%s\n' "  PART           = $(PART)  (Zedboard: Zynq-7020, speed grade -1)"
 	@printf '%s\n' "  CLK_PORT       = $(CLK_PORT)     (used only if no *.xdc in $(SRC_DIR))"
 	@printf '%s\n' "  CLK_PERIOD     = $(CLK_PERIOD) ns (used only if no *.xdc in $(SRC_DIR))"
 	@printf '%s\n' "  OOC            = $(OOC)        (1 = out-of-context, no I/O buffers)"
@@ -70,7 +71,8 @@ help:
 	@printf '%s\n' "  RUN            = <TOP>_<timestamp> (override for a fixed name)"
 	@printf '%s\n' ""
 	@printf '%s\n' "Examples:"
-	@printf '%s\n' "  make synthesize PART=xcku5p-ffvb676-2-e CLK_PERIOD=2.5"
+	@printf '%s\n' "  make synthesize CLK_PERIOD=4.0"
+	@printf '%s\n' "  make implement PART=xc7a100tcsg324-1     (Artix-7 proxy, same fabric as Zynq-7000 PL)"
 
 # ----------------------------------------------------------------------------
 # Flow targets
@@ -96,6 +98,12 @@ check-env:
 		{ echo "ERROR: vivado.bat not found in '$(VIVADO_DIR_WIN)' ($(VIVADO_DIR_WSL))"; exit 1; }
 	@case '$(ROOT_DIR)' in /mnt/*) ;; *) echo "ERROR: repo must live on a Windows drive (/mnt/<drive>/...) so Vivado can access it"; exit 1;; esac
 	@test -d '$(ROOT_DIR)/$(SRC_DIR)' || { echo "ERROR: source dir '$(SRC_DIR)' missing"; exit 1; }
+
+# ----------------------------------------------------------------------------
+# RTL simulation against the bit-accurate model (runs in WSL)
+# ----------------------------------------------------------------------------
+sim:
+	$(MAKE) -C verification sim
 
 # ----------------------------------------------------------------------------
 # Housekeeping

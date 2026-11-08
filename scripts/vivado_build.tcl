@@ -67,6 +67,11 @@ if {[llength $syn_vhdl] + [llength $vlog_files] == 0} {
     fail "no synthesizable sources (*.vhd, *.vhdl, *.v, *.sv) found in $src_dir"
 }
 
+if {[llength [get_parts -quiet $part]] == 0} {
+    fail "part '$part' is not installed. Add the device family via the Vivado installer\
+ (Help > Add Design Tools or Devices), or use a proxy, e.g. PART=xc7a100tcsg324-1"
+}
+
 # -----------------------------------------------------------------------------
 # Create project
 # -----------------------------------------------------------------------------
