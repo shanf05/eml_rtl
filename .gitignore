@@ -10,3 +10,5 @@ ignore/
 *.jou
 *.log
 *.str
+
+*.venv

@@ -613,8 +613,17 @@ int with_file(const std::string& file, const char* what, W write) {
 
 }  // namespace
 
+// binary_cli.cpp: --func=sub|eml
+int run_binary(const std::string& cmd, const std::vector<std::string>& pos, const std::map<std::string, std::string>& opt);
+// tree_cli.cpp: evaluate an EML expression tree
+int run_tree(const std::vector<std::string>& pos, const std::map<std::string, std::string>& opt);
+
 int main(int argc, char** argv) {
-    const Args                  a = parse(argc, argv);
+    const Args a  = parse(argc, argv);
+    if (a.cmd == "tree") return run_tree(a.pos, a.opt);
+    const auto it = a.opt.find("func");
+    if (it != a.opt.end() && (it->second == "sub" || it->second == "eml")) return run_binary(a.cmd, a.pos, a.opt);
+
     const std::unique_ptr<Func> f = make_func(a);
 
     if (a.cmd == "selftest") return cmd_selftest(*f);
