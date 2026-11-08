@@ -1,0 +1,12 @@
+# Vivado build runs
+build/*
+!build/.gitkeep
+
+# Private notes / scratch
+ignore/
+
+# Vivado droppings (if run outside build/)
+.Xil/
+*.jou
+*.log
+*.str
