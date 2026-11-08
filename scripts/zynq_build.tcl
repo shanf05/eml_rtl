@@ -1,12 +1,16 @@
 # -----------------------------------------------------------------------------
-# zynq_build.tcl - Zynq-7000 system: PS7 + AXI DMA + eml_axi (EML master formula)
+# zynq_build.tcl - Zynq-7000 system around the EML master formula
 #
 # Usage (called by `make zynq`, from inside the run directory):
 #   vivado -mode batch -source zynq_build.tcl -tclargs \
-#          <stage> <run_dir> <src_dir> <part> <board_part|auto|-> <fclk_mhz>
-#   stage: bd | synthesize | implement | bitstream
+#          <stage> <run_dir> <src_dir> <part> <board_part|auto|-> <fclk_mhz> <design>
+#   stage : bd | synthesize | implement | bitstream
+#   design: stream (eml_axi + AXI DMA, inference on DDR data)
+#           search (eml_search, on-chip symbolic-regression engine, AXI-Lite only)
 #
-# Block design "eml_bd":
+# design "search": ps7 M_AXI_GP0 -> interconnect -> eml_0/s_axi (0x43C0_0000),
+#                  eml_0/o_irq -> xlconcat -> IRQ_F2P[0]   (eml_0 = rtl/eml_search_bd.vhd)
+# design "stream", block design "eml_bd":
 #   ps7 (M_AXI_GP0, S_AXI_HP0 64 bit, FCLK_CLK0, IRQ_F2P)
 #     M_AXI_GP0 -> interconnect -> axi_dma/S_AXI_LITE   (0x4040_0000)
 #                               -> eml_0/s_axi          (0x43C0_0000)
@@ -21,12 +25,16 @@
 # NOT verified - install the ZedBoard board file before running on hardware.
 # -----------------------------------------------------------------------------
 
-if {[llength $argv] != 6} {
-    puts "ERROR: expected 6 arguments, got [llength $argv]: $argv"
+if {[llength $argv] != 7} {
+    puts "ERROR: expected 7 arguments, got [llength $argv]: $argv"
     exit 1
 }
-lassign $argv stage run_dir src_dir part board fclk
+lassign $argv stage run_dir src_dir part board fclk design
 if {$board eq "-"} { set board "" }
+if {$design ni {stream search}} {
+    puts "ERROR: design must be stream or search, got '$design'"
+    exit 1
+}
 
 proc fail {msg} {
     puts "ERROR: $msg"
@@ -45,7 +53,7 @@ set jobs [expr {max(1, min(32, $jobs))}]
 set_param general.maxThreads $jobs
 set report_dir [file join $run_dir reports]
 file mkdir $report_dir
-puts "INFO: zynq stage=$stage part=$part board=[expr {$board eq "" ? "none" : $board}] fclk=${fclk}MHz jobs=$jobs"
+puts "INFO: zynq design=$design stage=$stage part=$part board=[expr {$board eq "" ? "none" : $board}] fclk=${fclk}MHz jobs=$jobs"
 
 # -----------------------------------------------------------------------------
 # project + RTL sources
@@ -73,8 +81,9 @@ set vhdl [lsort [glob -nocomplain -directory $src_dir *.vhd]]
 if {[llength $vhdl] == 0} { fail "no VHDL sources in $src_dir" }
 add_files -norecurse $vhdl
 set_property file_type {VHDL 2008} [get_files $vhdl]
-# module-reference shell must be plain VHDL (IP integrator rejects VHDL-2008 tops)
+# module-reference shells must be plain VHDL (IP integrator rejects VHDL-2008 tops)
 set_property file_type {VHDL} [get_files -quiet *eml_axi_bd.vhd]
+set_property file_type {VHDL} [get_files -quiet *eml_search_bd.vhd]
 update_compile_order -fileset sources_1
 
 # -----------------------------------------------------------------------------
@@ -113,62 +122,80 @@ if {$have_board} {
 set_property -dict [list \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $fclk \
     CONFIG.PCW_USE_M_AXI_GP0 {1} \
-    CONFIG.PCW_USE_S_AXI_HP0 {1} \
-    CONFIG.PCW_S_AXI_HP0_DATA_WIDTH {64} \
     CONFIG.PCW_USE_FABRIC_INTERRUPT {1} \
     CONFIG.PCW_IRQ_F2P_INTR {1} \
 ] $ps7
+set clk "/ps7/FCLK_CLK0"
 
-set dma [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma:7.1 axi_dma]
-set_property -dict [list \
-    CONFIG.c_include_sg {0} \
-    CONFIG.c_sg_length_width {26} \
-    CONFIG.c_m_axi_mm2s_data_width {64} \
-    CONFIG.c_m_axis_mm2s_tdata_width {64} \
-    CONFIG.c_m_axi_s2mm_data_width {64} \
-    CONFIG.c_s_axis_s2mm_tdata_width {64} \
-    CONFIG.c_mm2s_burst_size {64} \
-    CONFIG.c_s2mm_burst_size {64} \
-] $dma
+if {$design eq "stream"} {
+    set_property -dict [list CONFIG.PCW_USE_S_AXI_HP0 {1} CONFIG.PCW_S_AXI_HP0_DATA_WIDTH {64}] $ps7
 
-if {[catch {create_bd_cell -type module -reference eml_axi_bd eml_0} err]} {
-    fail "module reference eml_axi_bd failed: $err"
+    set dma [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma:7.1 axi_dma]
+    set_property -dict [list \
+        CONFIG.c_include_sg {0} \
+        CONFIG.c_sg_length_width {26} \
+        CONFIG.c_m_axi_mm2s_data_width {64} \
+        CONFIG.c_m_axis_mm2s_tdata_width {64} \
+        CONFIG.c_m_axi_s2mm_data_width {64} \
+        CONFIG.c_s_axis_s2mm_tdata_width {64} \
+        CONFIG.c_mm2s_burst_size {64} \
+        CONFIG.c_s2mm_burst_size {64} \
+    ] $dma
+
+    if {[catch {create_bd_cell -type module -reference eml_axi_bd eml_0} err]} {
+        fail "module reference eml_axi_bd failed: $err"
+    }
+
+    # AXI4-Lite control (PS -> DMA, PS -> eml_0) and DMA memory ports (-> HP0)
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /ps7/M_AXI_GP0 Slave /axi_dma/S_AXI_LITE \
+                      intc_ip {New AXI Interconnect} master_apm {0}] [get_bd_intf_pins axi_dma/S_AXI_LITE]
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /ps7/M_AXI_GP0 Slave /eml_0/s_axi \
+                      intc_ip {Auto} master_apm {0}] [get_bd_intf_pins eml_0/s_axi]
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /axi_dma/M_AXI_MM2S Slave /ps7/S_AXI_HP0 \
+                      intc_ip {New AXI Interconnect} master_apm {0}] [get_bd_intf_pins ps7/S_AXI_HP0]
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /axi_dma/M_AXI_S2MM Slave /ps7/S_AXI_HP0 \
+                      intc_ip {Auto} master_apm {0}] [get_bd_intf_pins axi_dma/M_AXI_S2MM]
+
+    # streams
+    connect_bd_intf_net [get_bd_intf_pins axi_dma/M_AXIS_MM2S] [get_bd_intf_pins eml_0/s_axis]
+    connect_bd_intf_net [get_bd_intf_pins eml_0/m_axis] [get_bd_intf_pins axi_dma/S_AXIS_S2MM]
+} else {
+    if {[catch {create_bd_cell -type module -reference eml_search_bd eml_0} err]} {
+        fail "module reference eml_search_bd failed: $err"
+    }
+    apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
+        -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /ps7/M_AXI_GP0 Slave /eml_0/s_axi \
+                      intc_ip {New AXI Interconnect} master_apm {0}] [get_bd_intf_pins eml_0/s_axi]
 }
 
-# AXI4-Lite control (PS -> DMA, PS -> eml_0) and DMA memory ports (-> HP0)
-set clk "/ps7/FCLK_CLK0"
-apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
-    -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /ps7/M_AXI_GP0 Slave /axi_dma/S_AXI_LITE \
-                  intc_ip {New AXI Interconnect} master_apm {0}] [get_bd_intf_pins axi_dma/S_AXI_LITE]
-apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
-    -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /ps7/M_AXI_GP0 Slave /eml_0/s_axi \
-                  intc_ip {Auto} master_apm {0}] [get_bd_intf_pins eml_0/s_axi]
-apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
-    -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /axi_dma/M_AXI_MM2S Slave /ps7/S_AXI_HP0 \
-                  intc_ip {New AXI Interconnect} master_apm {0}] [get_bd_intf_pins ps7/S_AXI_HP0]
-apply_bd_automation -rule xilinx.com:bd_rule:axi4 \
-    -config [list Clk_master $clk Clk_slave $clk Clk_xbar $clk Master /axi_dma/M_AXI_S2MM Slave /ps7/S_AXI_HP0 \
-                  intc_ip {Auto} master_apm {0}] [get_bd_intf_pins axi_dma/M_AXI_S2MM]
-
-# streams, clock, reset of the EML core
-connect_bd_intf_net [get_bd_intf_pins axi_dma/M_AXIS_MM2S] [get_bd_intf_pins eml_0/s_axis]
-connect_bd_intf_net [get_bd_intf_pins eml_0/m_axis] [get_bd_intf_pins axi_dma/S_AXIS_S2MM]
+# clock, reset of the EML core
 connect_if_free ps7/FCLK_CLK0 eml_0/aclk
 set rst [lindex [get_bd_cells -filter {VLNV =~ *proc_sys_reset*}] 0]
 if {$rst eq ""} { fail "no proc_sys_reset created by the AXI automation" }
 connect_if_free $rst/peripheral_aresetn eml_0/aresetn
 
-# interrupts
+# interrupts: stream = 2 DMA interrupts, search = eml_search done
 set irq [create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 irq_concat]
-set_property CONFIG.NUM_PORTS {2} $irq
-connect_bd_net [get_bd_pins axi_dma/mm2s_introut] [get_bd_pins irq_concat/In0]
-connect_bd_net [get_bd_pins axi_dma/s2mm_introut] [get_bd_pins irq_concat/In1]
+if {$design eq "stream"} {
+    set_property CONFIG.NUM_PORTS {2} $irq
+    connect_bd_net [get_bd_pins axi_dma/mm2s_introut] [get_bd_pins irq_concat/In0]
+    connect_bd_net [get_bd_pins axi_dma/s2mm_introut] [get_bd_pins irq_concat/In1]
+} else {
+    set_property CONFIG.NUM_PORTS {1} $irq
+    connect_bd_net [get_bd_pins eml_0/o_irq] [get_bd_pins irq_concat/In0]
+}
 connect_bd_net [get_bd_pins irq_concat/dout] [get_bd_pins ps7/IRQ_F2P]
 
 # addresses
 assign_bd_address
-set_property offset 0x40400000 [get_bd_addr_segs -quiet {ps7/Data/SEG_axi_dma_Reg}]
-set_property range 64K         [get_bd_addr_segs -quiet {ps7/Data/SEG_axi_dma_Reg}]
+if {$design eq "stream"} {
+    set_property offset 0x40400000 [get_bd_addr_segs -quiet {ps7/Data/SEG_axi_dma_Reg}]
+    set_property range 64K         [get_bd_addr_segs -quiet {ps7/Data/SEG_axi_dma_Reg}]
+}
 foreach seg [get_bd_addr_segs -quiet -of_objects [get_bd_addr_spaces ps7/Data] -filter {NAME =~ *eml_0*}] {
     set_property offset 0x43C00000 $seg
     set_property range 4K $seg

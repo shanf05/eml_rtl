@@ -27,6 +27,7 @@ RUN            ?= $(if $(filter zynq,$(MAKECMDGOALS)),zynq,$(TOP))_$(shell date 
 BOARD          ?= auto
 FCLK_MHZ       ?= 200
 ZYNQ_STAGE     ?= bitstream
+ZYNQ_DESIGN    ?= stream
 
 # ----------------------------------------------------------------------------
 # Derived paths (Windows <-> WSL conversion)
@@ -58,7 +59,8 @@ help:
 	@printf '%s\n' "  make synthesize   compile + synthesis (synth_1), reports in <run>/reports"
 	@printf '%s\n' "  make implement    synthesize + place & route (impl_1), reports in <run>/reports"
 	@printf '%s\n' "  make zynq         Zynq system: PS7 + AXI DMA + eml_axi -> bitstream + .xsa"
-	@printf '%s\n' "                    (BOARD=auto|<board part>|-, FCLK_MHZ=200, ZYNQ_STAGE=bd|synthesize|implement|bitstream)"
+	@printf '%s\n' "                    (ZYNQ_DESIGN=stream|search, BOARD=auto|<board part>|-, FCLK_MHZ=200,"
+	@printf '%s\n' "                     ZYNQ_STAGE=bd|synthesize|implement|bitstream)"
 	@printf '%s\n' "  make sim          GHDL simulation vs C++ model (= make -C verification sim)"
 	@printf '%s\n' "  make list         list previous runs in $(BUILD_ROOT)/"
 	@printf '%s\n' "  make clean        remove $(BUILD_ROOT)/*"
@@ -102,11 +104,11 @@ compile synthesize implement: prepare
 
 zynq: prepare
 	@cp '$(SCRIPT_DIR)/zynq_build.tcl' '$(RUN_DIR)/'
-	@echo ">>> Vivado: zynq $(ZYNQ_STAGE) ($(RUN), board $(BOARD), FCLK $(FCLK_MHZ) MHz)"
+	@echo ">>> Vivado: zynq $(ZYNQ_DESIGN) $(ZYNQ_STAGE) ($(RUN), board $(BOARD), FCLK $(FCLK_MHZ) MHz)"
 	cd '$(RUN_DIR)' && cmd.exe /c "$(VIVADO_BAT_WIN)" -mode batch -notrace \
 		-log vivado.log -journal vivado.jou \
 		-source zynq_build.tcl -tclargs $(ZYNQ_STAGE) \
-		"$$(wslpath -m '$(RUN_DIR)')" "$$(wslpath -m '$(RUN_SRC)')" $(PART) $(BOARD) $(FCLK_MHZ)
+		"$$(wslpath -m '$(RUN_DIR)')" "$$(wslpath -m '$(RUN_SRC)')" $(PART) $(BOARD) $(FCLK_MHZ) $(ZYNQ_DESIGN)
 	@echo ">>> zynq $(ZYNQ_STAGE) done: $(BUILD_ROOT)/$(RUN)"
 
 prepare: check-env
