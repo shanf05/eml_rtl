@@ -16,6 +16,8 @@ MODEL     := $(BUILD_DIR)/fp32_model
 FUNC      ?= exp
 # ln / eml: domain handling of y <= 0 (0 = IEEE, 1 = ln|y|, 2 = clamp to 2^-149)
 LN_DOMAIN ?= 0
+# eml: phase-bit mode (+- i*pi flag per value, G_PHASE)
+PHASE     ?= 0
 
 # Model parameters, passed through to the model, e.g.
 #   make exhaustive FUNC=exp PARAMS="--wf_r=34 --p_mul_frac=33"
@@ -23,12 +25,16 @@ PARAMS    ?=
 N         ?= 100000
 SEED      ?= 1
 X         ?= 1.0
-VECTORS   ?= $(BUILD_DIR)/vectors_$(FUNC).txt
+VECTORS   ?= $(BUILD_DIR)/vectors_$(FUNC)$(if $(filter eml1,$(FUNC)$(PHASE)),_phase).txt
 
 # per function: model options, TB generics, testbench, generated packages to check
 ifneq ($(filter ln eml,$(FUNC)),)
 MPARAMS   := --func=$(FUNC) --domain=$(LN_DOMAIN) $(PARAMS)
 SIM_GEN   := -gG_DOMAIN=$(LN_DOMAIN)
+ifeq ($(FUNC)$(PHASE),eml1)
+MPARAMS   += --phase=1
+SIM_GEN   += -gG_PHASE=true
+endif
 else
 MPARAMS   := --func=$(FUNC) $(PARAMS)
 SIM_GEN   :=
@@ -105,6 +111,7 @@ help:
 	@printf '%s\n' "  N         = $(N)    random vectors"
 	@printf '%s\n' "  SEED      = $(SEED)"
 	@printf '%s\n' "  X         = $(X)"
+	@printf '%s\n' "  PHASE     = $(PHASE)         eml: 1 = phase-bit mode (G_PHASE)"
 	@printf '%s\n' "  BUBBLES   = $(BUBBLES)        % of idle input cycles in sim"
 	@printf '%s\n' ""
 	@printf '%s\n' "Reference: x87 long double expl()/logl() rounded once to FP32."
@@ -153,6 +160,7 @@ sim-all:
 	$(MAKE) sim FUNC=ln LN_DOMAIN=2
 	$(MAKE) sim FUNC=sub
 	$(MAKE) sim FUNC=eml LN_DOMAIN=0
+	$(MAKE) sim FUNC=eml PHASE=1
 
 # compile + evaluate: unary formulas on x in [-4, 4], binary on the x/y grid [-4, 4]^2
 eml-trees: $(MODEL)

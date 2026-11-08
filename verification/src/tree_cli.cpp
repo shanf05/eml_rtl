@@ -8,6 +8,10 @@
 //   hw      : bit-accurate FP32 EML model (= rtl/eml_node.vhd at every node)
 //   real    : long double, extended reals (ln 0 = -inf, exp(-inf) = 0, ln(<0) = NaN)
 //   complex : complex long double, principal branch (semantics of the EML paper)
+//   hw+pi   : FP32 model extended by a 1-bit phase flag per value (Im = 0 or -pi):
+//             ln side uses ln|v| and outputs flag = (v < 0), exp side negates the result
+//             if its input carries the flag (exp(a +- i pi) = -e^a). Exact complex semantics
+//             as long as no flagged value reaches an ln input (counted as "unsupported").
 // and hw is compared against Re(complex) where Im(complex) ~ 0.
 // -----------------------------------------------------------------------------
 #include <cinttypes>
@@ -85,6 +89,26 @@ uint32_t eval_hw(const Node& n, const fp32bin::EmlModel& m, uint32_t x, uint32_t
     }
 }
 
+struct PiVal {
+    uint32_t v;
+    bool     pi;    // imaginary part is +-pi
+    bool     bad;   // a flagged value reached an ln input -> general complex needed
+};
+
+// phase-bit evaluation with the bit-accurate phase model (= eml_node with G_PHASE)
+PiVal eval_pi(const Node& n, const fp32bin::EmlModel& m, uint32_t x, uint32_t y) {
+    switch (n.kind) {
+        case 'E': {
+            const PiVal             a = eval_pi(*n.l, m, x, y), b = eval_pi(*n.r, m, x, y);
+            const fp32bin::PhaseVal z = m.eval_phase({a.v, a.pi}, {b.v, b.pi});
+            return {z.v, z.p, a.bad || b.bad || b.pi};
+        }
+        case 'x': return {x, false, false};
+        case 'y': return {y, false, false};
+        default:  return {0x3F800000u, false, false};
+    }
+}
+
 long double eval_real(const Node& n, long double x, long double y) {
     switch (n.kind) {
         case 'E': {
@@ -150,6 +174,7 @@ int run_tree(const std::vector<std::string>& pos, const Opts& opt) {
 
     std::printf("tree: %zu EML nodes, depth %d, domain %d\n", ps.nodes, depth(*root), cl.domain);
     uint64_t    pts = 0, real_dom = 0, hw_finite = 0, hw_ok4 = 0, hw_nan = 0, real_nan = 0;
+    uint64_t    pi_ok4 = 0, pi_bad = 0;
     long double max_rel = 0;
     long double max_x = 0, max_y = 0;
     for (long double xv : xs) {
@@ -161,6 +186,7 @@ int run_tree(const std::vector<std::string>& pos, const Opts& opt) {
             ++pts;
             const bool in_domain = std::isfinite(c.real()) && fabsl(c.imag()) < 1e-9L * (1.0L + fabsl(c.real()));
             const float hf = bits2f(h);
+            const PiVal pv = eval_pi(*root, m, f2bits(xf), f2bits(yf));
             if (std::isnan(r)) ++real_nan;
             if (std::isnan(hf)) ++hw_nan;
             if (in_domain) {
@@ -171,10 +197,15 @@ int run_tree(const std::vector<std::string>& pos, const Opts& opt) {
                     if (rel < 1e-4L) ++hw_ok4;
                     if (rel > max_rel) { max_rel = rel; max_x = xf; max_y = yf; }
                 }
+                const float pf = bits2f(pv.v);
+                if (pv.bad) ++pi_bad;
+                else if (std::isfinite(pf) && (fabsl(pf - c.real()) <= 1e-4L * fabsl(c.real()) ||
+                                               fabsl(pf - c.real()) < 1e-6L))
+                    ++pi_ok4;
             }
             if (verbose)
-                std::printf("x=%-10.6g y=%-10.6g hw=%-15.8g real=%-15.8Lg complex=%.10Lg%+.3Lgi\n", xf, yf, hf, r,
-                            c.real(), c.imag());
+                std::printf("x=%-10.6g y=%-10.6g hw=%-15.8g hw+pi=%-15.8g%s real=%-15.8Lg complex=%.10Lg%+.3Lgi\n", xf,
+                            yf, hf, bits2f(pv.v), pv.bad ? "(unsup)" : (pv.pi ? "(-ipi)" : ""), r, c.real(), c.imag());
         }
     }
     auto pct = [](uint64_t a, uint64_t b) { return b ? 100.0 * a / b : 0.0; };
@@ -183,6 +214,8 @@ int run_tree(const std::vector<std::string>& pos, const Opts& opt) {
     std::printf("hw finite there           : %" PRIu64 " (%.1f %%)\n", hw_finite, pct(hw_finite, real_dom));
     std::printf("hw rel err < 1e-4 there   : %" PRIu64 " (%.1f %%)\n", hw_ok4, pct(hw_ok4, real_dom));
     std::printf("hw NaN / real-ld NaN      : %" PRIu64 " / %" PRIu64 "\n", hw_nan, real_nan);
+    std::printf("hw+pi correct there       : %" PRIu64 " (%.1f %%), unsupported (ln of flagged value): %" PRIu64 "\n",
+                pi_ok4, pct(pi_ok4, real_dom), pi_bad);
     std::printf("max hw rel err            : %.3Lg at x=%.6Lg y=%.6Lg\n", max_rel, max_x, max_y);
     return 0;
 }

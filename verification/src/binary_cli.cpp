@@ -6,7 +6,9 @@
 //   fp32_model vectors <file> --func=sub|eml [--n=N] [--seed=S]
 //   fp32_model eval <a> <b> --func=sub|eml
 //
-// eml takes the parameters of both models (names are disjoint), e.g. --domain=1.
+// eml takes the parameters of both models (names are disjoint), e.g. --domain=1,
+// and --phase=1 for the phase-bit mode (vectors get a 4th column: hex flags
+// bit0 = xp, bit1 = yp, bit2 = expected zp).
 // -----------------------------------------------------------------------------
 #include <algorithm>
 #include <cinttypes>
@@ -263,12 +265,26 @@ int accuracy_eml(const fp32bin::EmlModel& m, int domain, long n, uint32_t seed, 
     return r1 | r2;
 }
 
-int write_vectors(const std::string& func, const fp32bin::EmlModel& m, const std::string& file, long n, uint32_t seed) {
+int write_vectors(const std::string& func, const fp32bin::EmlModel& m, const std::string& file, long n, uint32_t seed,
+                  bool phase) {
     std::mt19937      rng(seed);
     std::vector<Pair> v;
     if (func == "sub") sub_inputs(rng, n, v); else eml_inputs(rng, n, v);
     FILE* f = std::fopen(file.c_str(), "w");
     if (!f) die("cannot open " + file);
+    if (phase) {   // every flag combination for each input pair (cycled), 25 % yp
+        size_t k = 0;
+        for (const Pair& p : v) {
+            const bool             xp = (k & 1) != 0, yp = (k & 6) == 6;
+            const fp32bin::PhaseVal z  = m.eval_phase({p.a, xp}, {p.b, yp});
+            std::fprintf(f, "%08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %x\n", p.a, p.b, z.v,
+                         (xp ? 1 : 0) | (yp ? 2 : 0) | (z.p ? 4 : 0));
+            ++k;
+        }
+        std::fclose(f);
+        std::printf("wrote %zu phase vectors to %s\n", v.size(), file.c_str());
+        return 0;
+    }
     for (const Pair& p : v)
         std::fprintf(f, "%08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n", p.a, p.b,
                      func == "sub" ? fp32bin::sub(p.a, p.b) : m.eval(p.a, p.b));
@@ -284,7 +300,7 @@ int run_binary(const std::string& cmd, const std::vector<std::string>& pos, cons
     expfp32::Config   ce;
     lnfp32::Config    cl;
     for (const auto& [k, v] : opt) {
-        if (k == "func" || k == "threads" || k == "n" || k == "seed") continue;
+        if (k == "func" || k == "threads" || k == "n" || k == "seed" || k == "phase") continue;
         if (k == "ftz") { ce.subnormals = false; continue; }
         const long val = std::strtol(v.c_str(), nullptr, 0);
         if (!ce.set(k, val) && !cl.set(k, val)) die("unknown option --" + k);
@@ -309,7 +325,10 @@ int run_binary(const std::string& cmd, const std::vector<std::string>& pos, cons
     }
     if (cmd == "vectors") {
         if (pos.size() != 1) die("usage: fp32_model vectors <file> --func=sub|eml [--n=N] [--seed=S]");
-        return write_vectors(func, *m, pos[0], opt_long(opt, "n", 100000), static_cast<uint32_t>(opt_long(opt, "seed", 1)));
+        const bool phase = opt_long(opt, "phase", 0) != 0;
+        if (phase && func != "eml") die("--phase only applies to --func=eml");
+        return write_vectors(func, *m, pos[0], opt_long(opt, "n", 100000), static_cast<uint32_t>(opt_long(opt, "seed", 1)),
+                             phase);
     }
     if (cmd == "eval") {
         if (pos.size() != 2) die("usage: fp32_model eval <a> <b> --func=sub|eml");

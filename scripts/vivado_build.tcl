@@ -3,22 +3,25 @@
 #
 # Usage (called by the Makefile, from inside the run directory):
 #   vivado -mode batch -source vivado_build.tcl -tclargs \
-#          <stage> <run_dir> <src_dir> <top> <part> <clk_port> <clk_period_ns> <ooc>
+#          <stage> <run_dir> <src_dir> <top> <part> <clk_port> <clk_period_ns> <ooc> <generics>
 #
 #   stage : compile | synthesize | implement
 #   ooc   : 1 = out-of-context synthesis/implementation (no I/O buffers),
 #           0 = normal top-level flow
+#   generics : NAME:VALUE,NAME:VALUE list for the top level ("-" for none); encoded this way
+#              because cmd.exe / vivado.bat split arguments at '=' and ' '
 #
 # Vivado always uses all logical CPUs of the Windows host (max. 32).
 #
 # All paths are expected in Windows "mixed" form (C:/foo/bar).
 # -----------------------------------------------------------------------------
 
-if {[llength $argv] != 8} {
-    puts "ERROR: expected 8 arguments, got [llength $argv]: $argv"
+if {[llength $argv] != 9} {
+    puts "ERROR: expected 9 arguments, got [llength $argv]: $argv"
     exit 1
 }
-lassign $argv stage run_dir src_dir top part clk_port clk_period ooc
+lassign $argv stage run_dir src_dir top part clk_port clk_period ooc generics
+if {$generics eq "-"} { set generics "" } else { set generics [string map {: = , " "} $generics] }
 
 set proj_name  [file tail $run_dir]
 set proj_dir   [file join $run_dir vivado]
@@ -29,7 +32,7 @@ set jobs [expr {[info exists ::env(NUMBER_OF_PROCESSORS)] ? $::env(NUMBER_OF_PRO
 set jobs [expr {max(1, min(32, $jobs))}]
 set_param general.maxThreads $jobs
 
-puts "INFO: stage=$stage top=$top part=$part ooc=$ooc clk=$clk_port@${clk_period}ns jobs=$jobs"
+puts "INFO: stage=$stage top=$top part=$part ooc=$ooc clk=$clk_port@${clk_period}ns jobs=$jobs generics=$generics"
 puts "INFO: run_dir=$run_dir"
 
 file mkdir $report_dir
@@ -105,6 +108,10 @@ if {[llength $xdc_files] == 0} {
 add_files -norecurse -fileset constrs_1 $xdc_files
 
 set_property top $top [get_filesets sources_1]
+if {$generics ne ""} {
+    set_property generic $generics [get_filesets sources_1]
+    puts "INFO: top-level generics: $generics"
+}
 update_compile_order -fileset sources_1
 
 # synth_1 / impl_1 run in child processes that do NOT inherit set_param,

@@ -19,6 +19,7 @@ entity tb_fp32_binary is
     generic (
         G_FUNC       : string  := "sub";      -- "sub" | "eml"
         G_DOMAIN     : natural := 0;          -- eml: t_ln_domain'pos (0 IEEE, 1 ABS, 2 CLAMP)
+        G_PHASE      : boolean := false;      -- eml: phase-bit mode, 4th vector column = flags
         G_VECTORS    : string  := "vectors.txt";
         G_BUBBLE_PCT : natural := 25          -- % of cycles without i_valid
     );
@@ -44,6 +45,9 @@ architecture sim of tb_fp32_binary is
     signal i_b     : std_logic_vector(31 downto 0) := (others => '0');
     signal o_valid : std_logic;
     signal o_y     : std_logic_vector(31 downto 0);
+    signal i_xp    : std_logic := '0';
+    signal i_yp    : std_logic := '0';
+    signal o_zp    : std_logic := '0';
 
     signal ref_valid : std_logic_vector(1 to LAT) := (others => '0');
     signal done_in   : boolean := false;
@@ -62,8 +66,9 @@ begin
 
     g_eml : if G_FUNC = "eml" generate
         dut : entity work.eml_node
-            generic map (G_DOMAIN => t_ln_domain'val(G_DOMAIN))
-            port map (clk => clk, rst => rst, i_valid => i_valid, i_x => i_a, i_y => i_b, o_valid => o_valid, o_z => o_y);
+            generic map (G_DOMAIN => t_ln_domain'val(G_DOMAIN), G_PHASE => G_PHASE)
+            port map (clk => clk, rst => rst, i_valid => i_valid, i_x => i_a, i_y => i_b, i_xp => i_xp, i_yp => i_yp,
+                      o_valid => o_valid, o_z => o_y, o_zp => o_zp);
     end generate g_eml;
 
     -- driver ---------------------------------------------------------------------
@@ -71,6 +76,8 @@ begin
         file     f      : text;
         variable l      : line;
         variable a, b   : std_logic_vector(31 downto 0);
+        variable z      : std_logic_vector(31 downto 0);
+        variable fl     : std_logic_vector(3 downto 0);
         variable s1, s2 : positive := 7;
         variable r      : real;
         variable n      : natural := 0;
@@ -83,6 +90,11 @@ begin
             readline(f, l);
             hread(l, a);
             hread(l, b);
+            fl := x"0";
+            if G_PHASE then                         -- 4th column: bit0 = xp, bit1 = yp
+                hread(l, z);
+                hread(l, fl);
+            end if;
             loop                                    -- random bubbles, garbage data
                 uniform(s1, s2, r);
                 exit when r * 100.0 >= real(G_BUBBLE_PCT);
@@ -90,11 +102,15 @@ begin
                 uniform(s1, s2, r);
                 i_a <= std_logic_vector(to_unsigned(integer(r * 65535.0), 16)) & x"DEAD";
                 i_b <= x"BEEF" & std_logic_vector(to_unsigned(integer(r * 65535.0), 16));
+                i_xp <= '1' when r > 0.5 else '0';
+                i_yp <= '1' when r > 0.3 else '0';
                 wait until rising_edge(clk);
             end loop;
             i_valid <= '1';
             i_a     <= a;
             i_b     <= b;
+            i_xp    <= fl(0);
+            i_yp    <= fl(1);
             n       := n + 1;
             wait until rising_edge(clk);
         end loop;
@@ -118,6 +134,7 @@ begin
         file     f       : text;
         variable l       : line;
         variable a, b, y : std_logic_vector(31 downto 0);
+        variable fl      : std_logic_vector(3 downto 0);
         variable n_out   : natural := 0;
         variable n_err   : natural := 0;
         variable n_lat   : natural := 0;
@@ -139,11 +156,16 @@ begin
                     hread(l, a);
                     hread(l, b);
                     hread(l, y);
+                    fl := x"0";
+                    if G_PHASE then
+                        hread(l, fl);               -- bit2 = expected zp
+                    end if;
                     n_out := n_out + 1;
-                    if o_y /= y then
+                    if o_y /= y or (G_PHASE and o_zp /= fl(2)) then
                         n_err := n_err + 1;
                         if n_err <= 20 then
-                            report "MISMATCH a=" & to_hstring(a) & " b=" & to_hstring(b) & " got=" & to_hstring(o_y) &
+                            report "MISMATCH a=" & to_hstring(a) & " b=" & to_hstring(b) & " flags=" & to_hstring(fl) &
+                                   " got=" & to_hstring(o_y) & "/" & std_logic'image(o_zp) &
                                    " exp=" & to_hstring(y) severity error;
                         end if;
                     end if;

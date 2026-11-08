@@ -15,6 +15,12 @@ CLK_PORT       ?= clk
 CLK_PERIOD     ?= 5.000
 OOC            ?= 1
 SRC_DIR        ?= rtl
+GENERICS       ?=
+# cmd.exe / vivado.bat split arguments at '=' and ' ': pass NAME:VALUE,NAME:VALUE (decoded in Tcl)
+EMPTY          :=
+SPACE          := $(EMPTY) $(EMPTY)
+COMMA          := ,
+GENERICS_ENC    = $(if $(strip $(GENERICS)),$(subst =,:,$(subst $(SPACE),$(COMMA),$(strip $(GENERICS)))),-)
 BUILD_ROOT     ?= build
 RUN            ?= $(TOP)_$(shell date +%Y%m%d_%H%M%S)
 
@@ -68,10 +74,12 @@ help:
 	@printf '%s\n' "  CLK_PERIOD     = $(CLK_PERIOD) ns (used only if no *.xdc in $(SRC_DIR))"
 	@printf '%s\n' "  OOC            = $(OOC)        (1 = out-of-context, no I/O buffers)"
 	@printf '%s\n' "  SRC_DIR        = $(SRC_DIR)"
+	@printf '%s\n' "  GENERICS       = $(GENERICS)   top-level generics, e.g. \"G_PHASE=true G_DOMAIN=LN_DOMAIN_ABS\""
 	@printf '%s\n' "  RUN            = <TOP>_<timestamp> (override for a fixed name)"
 	@printf '%s\n' ""
 	@printf '%s\n' "Examples:"
 	@printf '%s\n' "  make synthesize CLK_PERIOD=4.0"
+	@printf '%s\n' "  make implement TOP=eml_node GENERICS=\"G_PHASE=true\""
 	@printf '%s\n' "  make implement PART=xc7a100tcsg324-1     (Artix-7 proxy, same fabric as Zynq-7000 PL)"
 
 # ----------------------------------------------------------------------------
@@ -83,7 +91,7 @@ compile synthesize implement: prepare
 		-log vivado.log -journal vivado.jou \
 		-source $(BUILD_TCL) -tclargs $@ \
 		"$$(wslpath -m '$(RUN_DIR)')" "$$(wslpath -m '$(RUN_SRC)')" \
-		$(TOP) $(PART) $(CLK_PORT) $(CLK_PERIOD) $(OOC)
+		$(TOP) $(PART) $(CLK_PORT) $(CLK_PERIOD) $(OOC) $(GENERICS_ENC)
 	@echo ">>> $@ done: $(BUILD_ROOT)/$(RUN)/reports"
 
 prepare: check-env
