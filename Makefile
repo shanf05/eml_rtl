@@ -43,7 +43,7 @@ RUN_DIR        := $(ROOT_DIR)/$(BUILD_ROOT)/$(RUN)
 RUN_SRC        := $(RUN_DIR)/rtl
 
 .DEFAULT_GOAL  := implement
-.PHONY: all help compile synthesize implement zynq sim clean list check-env prepare
+.PHONY: all help compile synthesize implement zynq bitbin sim clean list check-env prepare
 
 all: implement
 
@@ -61,6 +61,7 @@ help:
 	@printf '%s\n' "  make zynq         Zynq system: PS7 + AXI DMA + eml_axi -> bitstream + .xsa"
 	@printf '%s\n' "                    (ZYNQ_DESIGN=stream|search, BOARD=auto|<board part>|-, FCLK_MHZ=200,"
 	@printf '%s\n' "                     ZYNQ_STAGE=bd|synthesize|implement|bitstream)"
+	@printf '%s\n' "  make bitbin       eml_zynq.bit -> eml_zynq.bit.bin for /dev/xdevcfg (BIT_RUN=<zynq run>, default newest)"
 	@printf '%s\n' "  make sim          GHDL simulation vs C++ model (= make -C verification sim)"
 	@printf '%s\n' "  make list         list previous runs in $(BUILD_ROOT)/"
 	@printf '%s\n' "  make clean        remove $(BUILD_ROOT)/*"
@@ -110,6 +111,16 @@ zynq: prepare
 		-source zynq_build.tcl -tclargs $(ZYNQ_STAGE) \
 		"$$(wslpath -m '$(RUN_DIR)')" "$$(wslpath -m '$(RUN_SRC)')" $(PART) $(BOARD) $(FCLK_MHZ) $(ZYNQ_DESIGN)
 	@echo ">>> zynq $(ZYNQ_STAGE) done: $(BUILD_ROOT)/$(RUN)"
+
+# raw bitstream for loading from Linux (cat eml_zynq.bit.bin > /dev/xdevcfg), see sw/eml_load.sh
+BIT_RUN ?= $(notdir $(patsubst %/,%,$(dir $(lastword $(sort $(wildcard $(ROOT_DIR)/$(BUILD_ROOT)/zynq_*/eml_zynq.bit))))))
+BIT_DIR  = $(ROOT_DIR)/$(BUILD_ROOT)/$(BIT_RUN)
+bitbin: check-env
+	@test -n '$(BIT_RUN)' -a -f '$(BIT_DIR)/eml_zynq.bit' || { echo "ERROR: no eml_zynq.bit found (BIT_RUN=$(BIT_RUN))"; exit 1; }
+	@printf 'all:\n{\n  eml_zynq.bit\n}\n' > '$(BIT_DIR)/eml_zynq_bin.bif'
+	cd '$(BIT_DIR)' && cmd.exe /c "$(VIVADO_DIR_WIN)\bootgen.bat" -image eml_zynq_bin.bif -arch zynq -process_bitstream bin -w on
+	@ls -la '$(BIT_DIR)/eml_zynq.bit.bin'
+	@echo ">>> copy $(BUILD_ROOT)/$(BIT_RUN)/eml_zynq.bit.bin and sw/eml_load.sh to the board, then: sh eml_load.sh eml_zynq.bit.bin"
 
 prepare: check-env
 	@mkdir -p '$(RUN_SRC)'
