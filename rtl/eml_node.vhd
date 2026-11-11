@@ -121,7 +121,10 @@ begin
     -- valid of the slower branch (its delay is 0, so it comes straight out of a reset chain)
     sub_valid <= ln_valid when LN_DELAY = 0 else exp_valid;
 
+    -- exp_d / ln_d come straight from flip-flops (exp / ln output registers, exp via a
+    -- 2-deep delay) -> the subtractor's input register would only add a cycle
     u_sub : entity work.fp32_sub
+        generic map (G_IN_REG => false)
         port map (clk => clk, rst => rst, i_valid => sub_valid, i_a => exp_d, i_b => ln_d,
                   o_valid => o_valid, o_y => o_z);
 

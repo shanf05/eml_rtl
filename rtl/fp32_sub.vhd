@@ -5,7 +5,11 @@
 --   * exact IEEE semantics, bit-identical to a - b on an IEEE FPU, except that
 --     every NaN result is the canonical quiet NaN 0x7FC00000
 --     (inf - inf -> NaN, x - x -> +0, (-0) - (+0) -> -0)
---   * fixed latency C_SUB_FP32_LATENCY, no handshake; o_valid = delayed i_valid
+--   * fixed latency fp32_sub_latency(G_IN_REG) (8 with, 7 without input register),
+--     no handshake; o_valid = delayed i_valid
+--   * G_IN_REG = false drops the input register s1: only for inputs that come
+--     directly from flip-flops (e.g. inside eml_node, where exp / ln outputs are
+--     registered)
 --   * rst only clears the valid chain, the datapath has no reset
 --
 -- Pipeline: a + (-b) on magnitudes with 3 extra bits (guard, round, sticky)
@@ -25,6 +29,9 @@ use ieee.numeric_std.all;
 use work.eml_pkg.all;
 
 entity fp32_sub is
+    generic (
+        G_IN_REG : boolean := true      -- false: inputs must come directly from registers
+    );
     port (
         clk     : in  std_logic;
         rst     : in  std_logic;                      -- sync, active high (valid chain only)
@@ -57,7 +64,8 @@ architecture rtl of fp32_sub is
         return W - 1;
     end function lzc;
 
-    signal valid_sr : std_logic_vector(1 to C_SUB_FP32_LATENCY) := (others => '0');
+    constant LAT    : positive := fp32_sub_latency(G_IN_REG);
+    signal valid_sr : std_logic_vector(1 to LAT) := (others => '0');
 
     signal s1_a, s1_b : std_logic_vector(31 downto 0);
 
@@ -124,12 +132,26 @@ begin
             if rst = '1' then
                 valid_sr <= (others => '0');
             else
-                valid_sr <= i_valid & valid_sr(1 to C_SUB_FP32_LATENCY - 1);
+                valid_sr <= i_valid & valid_sr(1 to LAT - 1);
             end if;
         end if;
     end process p_valid;
 
-    o_valid <= valid_sr(C_SUB_FP32_LATENCY);
+    o_valid <= valid_sr(LAT);
+
+    -- s1: input register (or wires when the inputs are already registered)
+    gen_in_reg : if G_IN_REG generate
+        p_in : process (clk)
+        begin
+            if rising_edge(clk) then
+                s1_a <= i_a;
+                s1_b <= i_b;
+            end if;
+        end process p_in;
+    else generate
+        s1_a <= i_a;
+        s1_b <= i_b;
+    end generate gen_in_reg;
 
     p_pipe : process (clk)
         variable sa, sb       : std_logic;
@@ -147,10 +169,6 @@ begin
         variable y            : unsigned(30 downto 0);
     begin
         if rising_edge(clk) then
-            -- s1 ------------------------------------------------------------------
-            s1_a <= i_a;
-            s1_b <= i_b;
-
             -- s2: a - b = a + (-b); compare magnitudes, both exponent differences ------
             sa    := s1_a(31);
             sb    := not s1_b(31);

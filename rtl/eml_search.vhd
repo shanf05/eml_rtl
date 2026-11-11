@@ -73,7 +73,7 @@ architecture rtl of eml_search is
     constant SA    : positive := G_LOG2_SAMPLES;
     constant CA    : positive := G_LOG2_CFGS;
     constant SB    : positive := 32 + 1 + 1 + CA;               -- side band: t, first, last, cidx
-    constant ENG_LAT : positive := 1 + LAT + C_SUB_FP32_LATENCY + 2;
+    constant ENG_LAT : positive := 3 + LAT + C_SUB_FP32_LATENCY + 2;   -- a, b, c stages + master + sub + score/acc
 
     -- memories (simple dual port, inferred BRAM)
     type t_data_mem is array (0 to 2 ** SA - 1) of std_logic_vector(95 downto 0);
@@ -121,6 +121,24 @@ architecture rtl of eml_search is
     signal a_cidx    : unsigned(CA - 1 downto 0) := (others => '0');
     signal a_data    : std_logic_vector(95 downto 0);
     signal a_cfg     : std_logic_vector(CFGW - 1 downto 0);
+    -- stage b: BRAM output registers (absorbed into the RAMB DO_REG), stage c: fabric copies
+    -- that Vivado may replicate for the fan-out into the 15 nodes (timing at 200 MHz)
+    signal b_valid, b_first, b_last : std_logic := '0';
+    signal b_cidx    : unsigned(CA - 1 downto 0) := (others => '0');
+    signal b_data    : std_logic_vector(95 downto 0);
+    signal b_cfg     : std_logic_vector(CFGW - 1 downto 0);
+    signal c_valid, c_first, c_last : std_logic := '0';
+    signal c_cidx    : unsigned(CA - 1 downto 0) := (others => '0');
+    signal c_data    : std_logic_vector(95 downto 0);
+    signal c_cfg     : std_logic_vector(CFGW - 1 downto 0);
+    attribute shreg_extract : string;
+    attribute max_fanout    : integer;
+    attribute shreg_extract of b_data : signal is "no";
+    attribute shreg_extract of b_cfg  : signal is "no";
+    attribute shreg_extract of c_data : signal is "no";
+    attribute shreg_extract of c_cfg  : signal is "no";
+    attribute max_fanout of c_data    : signal is 8;
+    attribute max_fanout of c_cfg     : signal is 8;
 
     -- evaluation + scoring
     signal sb_in, sb_out     : std_logic_vector(SB - 1 downto 0);
@@ -278,7 +296,8 @@ begin
 
     -- ------------------------------------------------------------------------
     -- issue: (c, s) counters; the BRAM outputs a_data / a_cfg are sampled at the
-    -- same edge as the a_* flags -> stage a feeds eml_master directly
+    -- same edge as the a_* flags; stages b (BRAM output register) and c (fabric,
+    -- replicable) follow before eml_master
     -- ------------------------------------------------------------------------
     p_issue : process (aclk)
     begin
@@ -310,14 +329,28 @@ begin
         end if;
     end process p_issue;
 
+    p_stage : process (aclk)
+    begin
+        if rising_edge(aclk) then
+            b_valid <= a_valid;  b_first <= a_first;  b_last <= a_last;  b_cidx <= a_cidx;
+            b_data  <= a_data;   b_cfg   <= a_cfg;
+            c_valid <= b_valid;  c_first <= b_first;  c_last <= b_last;  c_cidx <= b_cidx;
+            c_data  <= b_data;   c_cfg   <= b_cfg;
+            if rst = '1' then
+                b_valid <= '0';
+                c_valid <= '0';
+            end if;
+        end if;
+    end process p_stage;
+
     u_master : entity work.eml_master
         generic map (G_DEPTH => G_DEPTH, G_NUM_VARS => NV, G_PHASE => true)
-        port map (clk => aclk, rst => rst, i_valid => a_valid,
-                  i_vars => a_data(63 downto 32) & a_data(95 downto 64),      -- var1 = y, var0 = x
-                  i_cfg => a_cfg, o_valid => m_valid, o_z => m_z, o_zp => m_zp);
+        port map (clk => aclk, rst => rst, i_valid => c_valid,
+                  i_vars => c_data(63 downto 32) & c_data(95 downto 64),      -- var1 = y, var0 = x
+                  i_cfg => c_cfg, o_valid => m_valid, o_z => m_z, o_zp => m_zp);
 
     -- side band (t, first, last, candidate index) along the master latency
-    sb_in <= a_data(31 downto 0) & a_first & a_last & std_logic_vector(a_cidx);
+    sb_in <= c_data(31 downto 0) & c_first & c_last & std_logic_vector(c_cidx);
     u_sb_delay : entity work.delay_line
         generic map (G_WIDTH => SB, G_DEPTH => LAT)
         port map (clk => aclk, d => sb_in, q => sb_out);
