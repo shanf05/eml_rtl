@@ -68,7 +68,9 @@
 #define DMA_SR_IDLE         0x00000002u
 #define DMA_SR_ERR_MASK     0x00000070u   /* DMAIntErr | DMASlvErr | DMADecErr */
 
+#ifndef EML_REGS_CUSTOM_ACCESS   /* e.g. Linux: the program maps the registers itself (/dev/mem) */
 static inline void     reg_wr(uint32_t base, uint32_t off, uint32_t v) { *(volatile uint32_t *)(uintptr_t)(base + off) = v; }
 static inline uint32_t reg_rd(uint32_t base, uint32_t off) { return *(volatile uint32_t *)(uintptr_t)(base + off); }
+#endif
 
 #endif /* EML_REGS_H */

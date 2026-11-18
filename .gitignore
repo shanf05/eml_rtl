@@ -1,6 +1,7 @@
 # Vivado build runs
 build/*
 verification/build/*
+sw/build/
 
 # Private notes / scratch
 ignore/
