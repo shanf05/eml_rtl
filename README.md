@@ -4,10 +4,10 @@ Exploring the capabilities of the EML (exponent minus log) function in the area 
 
 `eml(x, y) = exp(x) - ln(y)` is a single binary operator from which all elementary functions can be
 built [P1]: constants, `+ - * /`, powers, logarithms and trigonometric functions all become binary
-trees of identical EML nodes. This repository contains what is, as far as we know, a first FPGA
-implementation of EML: FP32-accurate `exp` / `ln` / subtract cells, a complete EML node, a depth-4
-tree of 15 nodes that evaluates a **different formula every clock cycle**, and an on-chip symbolic
-regression engine that searches for formulas on a ZedBoard (Zynq-7020).
+trees of identical EML nodes. This repository contains a FPGA implementation of EML: FP32-accurate 
+`exp` / `ln` / subtract cells, a complete EML node, a depth-4 tree of 15 nodes that evaluates a 
+**different formula every clock cycle**, and an on-chip symbolic regression engine that searches
+for formulas on a ZedBoard (Zynq-7020).
 
 ## Highlights
 
