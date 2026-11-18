@@ -7,14 +7,37 @@
 #   2. sh eml_load.sh /tmp/eml_zynq.bit.bin
 # The script refuses to touch 0x43C0_0000 unless the FPGA reports prog_done = 1
 # (a read from an unconfigured AXI address can hang the whole board).
-# Note: the demo FSBL runs FCLK0 at 100 MHz (not 200 MHz) -> half throughput.
+# FCLK0: the demo FSBL sets 100 MHz and loading a bitstream does not change it,
+# so the script reprograms FPGA0_CLK_CTRL first: IO PLL / ceil(IO PLL / MHZ),
+# i.e. never faster than MHZ. The demo FSBL's IO PLL is 1000 MHz (it also clocks
+# UART/Ethernet/SD, so it stays) -> default 150 gives 1000 / 7 = 142.857 MHz, a bit
+# below the 150 MHz the build is timed for (an FSBL from our .xsa sets IO PLL
+# 1200 MHz / 8 = 150 MHz exactly). Pass the FCLK_MHZ the bitstream was built
+# with as 2nd argument; 0 leaves the clock alone.
 # -----------------------------------------------------------------------------
 BIN=$1
+MHZ=${2:-150}
 B=0x43C00000
 P=/sys/bus/platform/devices/f8007000.devcfg
 
-[ -n "$BIN" ] && [ -f "$BIN" ] || { echo "usage: sh eml_load.sh <eml_zynq.bit.bin>"; exit 1; }
+[ -n "$BIN" ] && [ -f "$BIN" ] || { echo "usage: sh eml_load.sh <eml_zynq.bit.bin> [fclk_mhz, default 150]"; exit 1; }
 [ -c /dev/xdevcfg ] || mknod /dev/xdevcfg c 259 0
+
+# --- FCLK0 (set before configuring the PL, so the design starts on a stable clock)
+if [ "$MHZ" -gt 0 ]; then
+    FDIV=$(( ($(devmem 0xF8000108) >> 12) & 0x7F ))            # IO_PLL_CTRL.PLL_FDIV
+    IOPLL_KHZ=$(( FDIV * 100000 / 3 ))                            # PS_CLK = 33.333 MHz
+    DIV=$(( (IOPLL_KHZ + MHZ * 1000 - 1) / (MHZ * 1000) ))
+    [ $DIV -ge 1 ] && [ $DIV -le 63 ] || { echo "ERROR: bad FCLK0 divisor $DIV (IO PLL $IOPLL_KHZ kHz)"; exit 1; }
+    OLD=$(devmem 0xF8000170)
+    NEW=$(printf "0x%08X" $(( (1 << 20) | (DIV << 8) )))          # DIVISOR1 = 1, DIVISOR0 = DIV, SRC = IO PLL
+    LOCKED=$(( $(devmem 0xF800000C) & 1 ))                         # SLCR_LOCKSTA
+    [ $LOCKED -eq 1 ] && devmem 0xF8000008 32 0xDF0D               # SLCR_UNLOCK
+    devmem 0xF8000170 32 $NEW
+    [ $LOCKED -eq 1 ] && devmem 0xF8000004 32 0x767B               # SLCR_LOCK (restore)
+    echo "== FCLK0: IO PLL $((IOPLL_KHZ / 1000)) MHz / $DIV = $((IOPLL_KHZ / DIV / 1000)).$(printf %03d $(( (IOPLL_KHZ / DIV) % 1000 ))) MHz" \
+         "(FPGA0_CLK_CTRL $OLD -> $(devmem 0xF8000170))"
+fi
 
 echo "== loading $BIN"
 cat "$BIN" > /dev/xdevcfg || { echo "ERROR: write to /dev/xdevcfg failed"; exit 1; }
