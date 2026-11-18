@@ -18,7 +18,7 @@
 #     axi_dma M_AXIS_MM2S -> eml_0/s_axis ; eml_0/m_axis -> axi_dma S_AXIS_S2MM
 #     (eml_0 = module reference of rtl/eml_axi_bd.vhd, VHDL-93 shell of eml_axi)
 #     axi_dma mm2s_introut, s2mm_introut -> xlconcat -> IRQ_F2P[1:0]
-# Everything runs on FCLK_CLK0 (default 200 MHz).
+# Everything runs on FCLK_CLK0 (default 150 MHz; Vivado sets IO PLL 1200 MHz / 4 / 2 = 150 MHz exactly).
 #
 # Without a ZedBoard board file the PS7 is configured manually (DDR3 MT41K128M16,
 # 32 bit, UART1 on MIO 48/49). Those DDR board-delay values are a fallback and are
@@ -125,6 +125,7 @@ set_property -dict [list \
     CONFIG.PCW_USE_FABRIC_INTERRUPT {1} \
     CONFIG.PCW_IRQ_F2P_INTR {1} \
 ] $ps7
+puts "INFO: FCLK0 requested ${fclk} MHz, actual [get_property CONFIG.PCW_ACT_FPGA0_PERIPHERAL_FREQMHZ $ps7] MHz"
 set clk "/ps7/FCLK_CLK0"
 
 if {$design eq "stream"} {

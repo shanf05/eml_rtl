@@ -2,7 +2,7 @@
  * eml_search_demo.c - bare-metal (Vitis standalone) symbolic regression with eml_search
  *
  * Hardware: make zynq ZYNQ_DESIGN=search. The ARM only generates candidates; the FPGA
- * evaluates every candidate on the whole dataset (1 sample / clock, 200 MHz) and returns
+ * evaluates every candidate on the whole dataset (1 sample / clock, FCLK0 150 MHz) and returns
  * per-candidate scores plus the best one. Search strategy (simple, replace at will):
  * random batch first, then batches of mutations of the best tree so far.
  * Target here: t = x - y on random points (expected: the 5-node EML form of [P1]).

@@ -25,7 +25,7 @@ BUILD_ROOT     ?= build
 RUN            ?= $(if $(filter zynq,$(MAKECMDGOALS)),zynq,$(TOP))_$(shell date +%Y%m%d_%H%M%S)
 # Zynq system (make zynq): board file (auto = newest installed ZedBoard), PL clock, last stage
 BOARD          ?= auto
-FCLK_MHZ       ?= 200
+FCLK_MHZ       ?= 150
 ZYNQ_STAGE     ?= bitstream
 ZYNQ_DESIGN    ?= stream
 
@@ -59,7 +59,7 @@ help:
 	@printf '%s\n' "  make synthesize   compile + synthesis (synth_1), reports in <run>/reports"
 	@printf '%s\n' "  make implement    synthesize + place & route (impl_1), reports in <run>/reports"
 	@printf '%s\n' "  make zynq         Zynq system: PS7 + AXI DMA + eml_axi -> bitstream + .xsa"
-	@printf '%s\n' "                    (ZYNQ_DESIGN=stream|search, BOARD=auto|<board part>|-, FCLK_MHZ=200,"
+	@printf '%s\n' "                    (ZYNQ_DESIGN=stream|search, BOARD=auto|<board part>|-, FCLK_MHZ=150,"
 	@printf '%s\n' "                     ZYNQ_STAGE=bd|synthesize|implement|bitstream)"
 	@printf '%s\n' "  make bitbin       eml_zynq.bit -> eml_zynq.bit.bin for /dev/xdevcfg (BIT_RUN=<zynq run>, default newest)"
 	@printf '%s\n' "  make sim          GHDL simulation vs C++ model (= make -C verification sim)"
